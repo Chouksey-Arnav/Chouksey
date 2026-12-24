@@ -83,6 +83,15 @@ function sameFood(name: string, allowed: Set<string>, avoid: Set<string>): strin
   return key && allowed.has(key) ? key : undefined;
 }
 
+/** Energy one adult serving should reach, in kcal. Together about 1,900 for a parent, before any extra roti. */
+const FULL_MEAL: Record<Slot, number> = { breakfast: 500, lunch: 675, snack: 300, dinner: 725 };
+
+/** Models plan good dishes but small plates. Portion size is arithmetic, so it's done here, keeping the dish's balance. */
+export function sizeUp(foods: Portion[], slot: Slot): Portion[] {
+  const by = Math.min(1.6, FULL_MEAL[slot] / nutritionOf(foods).kcal);
+  return by <= 1.05 ? foods : foods.map(({ food, grams }) => ({ food, grams: Math.max(grams, Math.min(300, grams < 20 ? Math.round(grams * by) : Math.round((grams * by) / 5) * 5)) }));
+}
+
 /** Re-checks everything the model says. Nothing reaches the family's plan without passing here. */
 export function checkMeals(
   raw: unknown,
@@ -116,14 +125,16 @@ export function checkMeals(
     const [low, high] = m.slot === "snack" ? [60, 700] : [150, 1300];
     if (kcal < low || kcal > high) problems.push(`${at} (${m.title}): one adult serving comes to ${Math.round(kcal)} kcal; it must be ${low} to ${high}. Use raw grams for one adult.`);
 
-    const extras = m.extras.map((e) => clean(e, 40)).filter(Boolean).slice(0, 5);
-    const words = [m.title, ...extras].join(", ");
+    // Extras are only for things outside the food list; anything already in it would be bought twice.
+    const all = m.extras.map((e) => clean(e, 40)).filter(Boolean);
+    const extras = all.filter((e) => !merged.has(matchFood(e)?.key ?? "")).slice(0, 5);
+    const words = [m.title, ...all].join(", ");
     if (!foods.some((f) => FOOD.get(f.food)!.nonveg) && looksNonVeg(words)) problems.push(`${at}: "${m.title}" mentions meat or fish that ${nonVegOk ? "isn't in its food list" : "isn't allowed this week"}.`);
     if (!eggOk && looksEgg(words)) problems.push(`${at}: "${m.title}" mentions egg, which isn't available.`);
     const bad = allergensIn(words, ctx.avoid);
     if (bad.length) problems.push(`${at}: "${m.title}" seems to contain ${bad.join(", ")}, which someone is allergic to.`);
 
-    const title = clean(m.title, 90);
+    const title = clean(m.title.replace(/[([]?\s*(request\s*)?\bR\d+\b\s*[)\]]?/g, " "), 90); // our internal request codes
     if (!ctx.allowRepeats && titles.has(title.toLowerCase())) problems.push(`${at}: "${title}" is already used. Choose a different dish.`);
     if (problems.length > before) continue;
     titles.add(title.toLowerCase());
@@ -134,7 +145,7 @@ export function checkMeals(
     const animal = foods.some((f) => FOOD.get(f.food)!.nonveg || FOOD.get(f.food)!.egg);
     bySlot.set(`${m.day} ${m.slot}`, {
       day: m.day, slot: m.slot, title, why: clean(m.why, 140), minutes: Math.min(240, Math.max(3, Math.round(m.minutes) || 20)),
-      foods, extras, veg_swap: animal ? clean(m.veg_swap, 140) : "", request_id: ctx.fixedRequest ?? request_id,
+      foods: sizeUp(foods, m.slot), extras, veg_swap: animal ? clean(m.veg_swap, 140) : "", request_id: ctx.fixedRequest ?? request_id,
     });
   }
   // A bad meal is fine if the same answer also had a good one for that slot.
@@ -156,7 +167,7 @@ Rules:
 - You may add foods that aren't at home when they make the week healthier, but keep it to about 6 for the whole week.
 - Copy each food name exactly as written in the lists. Don't invent foods that aren't listed.
 - Titles are plain dish names. Don't mention people or ages.
-- foods = raw, uncooked grams for ONE adult serving. Typical: rice or atta 60-90, dal or beans 30-50, paneer or tofu 60-100, vegetables 100-200, leafy greens 60-120, milk or curd 100-250, nuts 10-20, oil or ghee 5-12.
+- foods = raw, uncooked grams for ONE adult serving. Typical: rice or atta 80-100, dal or beans 45-60, paneer or tofu 80-120, vegetables 100-200, leafy greens 80-120, milk or curd 200-250, nuts 15-25, oil or ghee 8-15.
 - Always include the oil or ghee used. Leave out salt and spices.
 - Every lunch and dinner needs a protein (dal, beans, paneer, tofu, curd, soya) and at least one vegetable.
 - Over each day aim for iron (dal, greens, sesame, ragi), calcium and B12 (milk, curd, paneer), vitamin C (lemon, guava, capsicum, amla-type fruit) and fibre.
@@ -188,6 +199,7 @@ function describe(input: PlanInput, foods: Food[], refs: Map<string, string>): s
     `Family:\n${people.join("\n")}`,
     `At home:\n${usable.map((p) => `- ${p.name}${p.quantity ? ` (${p.quantity})` : ""}${p.food_key ? ` = ${p.food_key}` : ""}${p.use_soon ? " USE SOON" : ""}`).join("\n")}`,
     never(input, foods) && `NEVER use or mention, even if the usual breakfasts or a note does: ${never(input, foods)}.`,
+    foods.some((f) => f.key === "milk") && `Milk, curd and paneer are this family's main source of calcium and vitamin B12. EVERY breakfast includes 200-250 g milk or curd, and EVERY day's lunch, snack and dinner each include curd, milk or paneer too, such as a bowl of curd or raita on the side. Put it in "foods" with its grams.`,
     `Always in the house: ${input.settings.staples}`,
     `Not at home, but could be bought: ${foods.filter((f) => !home.has(f.key)).map((f) => f.key).join(", ")}`,
     `Usual breakfasts: ${input.settings.breakfast_favourites}`,

@@ -42,8 +42,10 @@ export default async function Meals({ searchParams }: { searchParams: Promise<{ 
   const asked = (await searchParams).day, day = asked && days.includes(asked) ? asked : days[0]!;
   const shown = meals.filter((m) => m.day === day);
   const planMeals = await getPlanMeals(shown[0]!.plan_id);
-  const needs = shoppingNeeds(meals.map((m) => ({ ...m, portions: portionsFor(family, m.slot) })), pantry, settings.staples, familyAllergens(family));
-  const missing = new Set(needs.foods.map((f) => f.key));
+  const needsFor = (list: typeof shown) => shoppingNeeds(list.map((m) => ({ ...m, portions: portionsFor(family, m.slot) })), pantry, settings.staples, familyAllergens(family));
+  const needs = needsFor([...meals]);
+  // "To buy" on a day means it will have run out by then, not that the whole week needs more.
+  const missing = new Set(needsFor(meals.filter((m) => m.day <= day)).foods.map((f) => f.key));
   const people = coverage(family, [...planMeals]);
   const nonVeg = pantry.some((p) => p.food_key && FOOD.get(p.food_key)?.nonveg);
   const allowed = new Set(allowedFoods({ family, pantry, allowNonVeg: nonVeg }).map((f) => f.key));

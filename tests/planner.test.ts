@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allowedFoods, checkMeals, plannable, planSchema, type PlanInput } from "@/lib/ai/planner";
+import { allowedFoods, checkMeals, plannable, planSchema, sizeUp, type PlanInput } from "@/lib/ai/planner";
 
 const person = { id: "1", name: "Mom", role: "cook" as const, age: 40, sex: null, diet: "veg" as const, allergies: [] as string[], dislikes: "" };
 const pantry = (...keys: string[]) => keys.map((k) => ({ name: k, quantity: "", food_key: k, use_soon: false }));
@@ -61,6 +61,15 @@ describe("checking the AI's answer", () => {
     expect("problems" in p && p.problems.filter((x) => x.startsWith("Missing"))).toEqual([`Missing snack on ${day}.`]); expect(kept.size).toBe(3);
     expect(checkMeals({ meals: [meal("snack", "Dish lunch")] }, ctx({ kept }))).toHaveProperty("problems");
     expect(checkMeals({ meals: [meal("snack", "Fruit bowl")] }, ctx({ kept }))).toHaveProperty("value.length", 4);
+  });
+  it("tidies leaked request codes and doubled ingredients", () => {
+    const r = checkMeals(four({ dinner: { title: "Pav bhaji (request R1)", request: "R1", extras: ["spinach", "Kasuri methi"] } }), ctx());
+    expect("value" in r && r.value.find((m) => m.slot === "dinner")).toMatchObject({ title: "Pav bhaji", extras: ["Kasuri methi"], request_id: "id-1" });
+  });
+  it("sizes small plates up to a proper meal, within reason", () => {
+    const small = [{ food: "rice", grams: 60 }, { food: "toor_dal", grams: 40 }, { food: "oil", grams: 8 }], big = sizeUp(small, "dinner");
+    expect(big.every((f, i) => f.grams >= small[i]!.grams && f.grams <= small[i]!.grams * 1.7)).toBe(true); expect(big[0]!.grams).toBeGreaterThan(80);
+    const enough = [{ food: "rice", grams: 200 }, { food: "oil", grams: 10 }]; expect(sizeUp(enough, "dinner")).toEqual(enough);
   });
   it("uses each request once and ignores made-up ones", () => {
     const r = checkMeals(four({ lunch: { request: "R1" }, dinner: { request: "R1" }, snack: { request: "R9" } }), ctx());
