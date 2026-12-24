@@ -7,7 +7,7 @@ import type { PlanFamilyMember, PlanInput } from "./ai/planner";
 import type { PantryItem } from "./pantry";
 import type { Portion, Slot } from "./nutrition";
 
-export type Member = PlanFamilyMember & { email: string | null };
+export type Member = PlanFamilyMember & { email: string | null; needs_details: boolean };
 export type Settings = PlanInput["settings"] & { timezone: string };
 export type Meal = {
   id: string; plan_id: string; day: string; slot: Slot; title: string; why: string; minutes: number; foods: Portion[]; extras: string[];
@@ -19,7 +19,9 @@ export type Request = {
 };
 
 export const getFamily = cache(async () => db()<Member[]>`
-  select id, name, email, role, age, sex, diet, allergies, dislikes from members order by array_position(array['cook','adult','kid'], role), created_at`);
+  select id, name, email, role, age, sex, diet, allergies, dislikes, needs_details from members order by array_position(array['cook','adult','kid'], role), created_at`);
+/** Names of people whose age and allergies nobody has filled in. Cooking for them would be guessing. */
+export const missingDetails = (family: readonly Member[]) => family.filter((m) => m.needs_details).map((m) => m.name).join(", ");
 export const getSettings = cache(async () => (await db()<Settings[]>`
   select breakfast_favourites, priorities, routine, staples, timezone from settings where id = 1`)[0]!);
 export const getPantry = cache(async () => db()<PantryItem[]>`select id, name, quantity, food_key, use_soon from pantry_items order by use_soon desc, lower(name)`);

@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { FOOD, looksNonVeg } from "@/lib/foods";
 import { trySend } from "@/lib/mail";
 import { portionsFor } from "@/lib/nutrition";
-import { getFamily, getMeal, getPantry, getSettings, getToday, getUpcomingMeals, getWaitingRequests, isId } from "@/lib/queries";
+import { getFamily, getMeal, getPantry, getSettings, getToday, getUpcomingMeals, getWaitingRequests, isId, missingDetails } from "@/lib/queries";
 import type { Result } from "./types";
 
 const explain = (e: unknown): Result => {
@@ -22,6 +22,12 @@ const explain = (e: unknown): Result => {
 
 const hasNonVeg = (pantry: { food_key: string | null }[]) => pantry.some((p) => p.food_key && FOOD.get(p.food_key)?.nonveg);
 
+/** No meal or recipe is written while someone's allergies are unknown. */
+async function detailsProblem(): Promise<Result> {
+  const names = missingDetails(await getFamily());
+  return names ? { ok: false, message: `First check the age and allergies on the Family page for: ${names}.` } : null;
+}
+
 async function planInput(over: Partial<PlanInput> = {}): Promise<PlanInput> {
   const [family, pantry, settings] = await Promise.all([getFamily(), getPantry(), getSettings()]);
   return { family, pantry, settings, allowNonVeg: hasNonVeg(pantry), note: "", requests: [], ...over };
@@ -29,6 +35,8 @@ async function planInput(over: Partial<PlanInput> = {}): Promise<PlanInput> {
 
 export async function makePlan(_: Result, form: FormData): Promise<Result> {
   const me = await requireMember("cook");
+  const unknown = await detailsProblem();
+  if (unknown) return unknown;
   const today = await getToday(), start = String(form.get("start") ?? ""), count = Number(form.get("days"));
   if (!isDay(start) || start < today || start > addDays(today, 14)) return { ok: false, message: "Choose a start day from today onwards." };
   if (!Number.isInteger(count) || count < 1 || count > 7) return { ok: false, message: "Choose between 1 and 7 days." };
@@ -73,6 +81,8 @@ const row = (m: NewMeal, plan_id: string) => ({
 });
 
 async function replace(mealId: string, ask: Parameters<typeof replanMeal>[3]): Promise<Result> {
+  const unknown = await detailsProblem();
+  if (unknown) return unknown;
   const meal = await getMeal(mealId);
   if (!meal) return { ok: false, message: "That meal has changed. Refresh the page and try again." };
   if (meal.day < (await getToday())) return { ok: false, message: "That day has already passed." };
@@ -121,6 +131,8 @@ export async function makeRecipe(_: Result, form: FormData): Promise<Result> {
   const id = form.get("id"), meal = isId(id) ? await getMeal(id) : undefined;
   if (!meal) return { ok: false, message: "That meal has changed. Refresh the page and try again." };
   if (meal.recipe) return { ok: true, message: "" };
+  const unknown = await detailsProblem();
+  if (unknown) return unknown;
   try {
     const [family, settings] = await Promise.all([getFamily(), getSettings()]);
     const recipe = await writeRecipe(meal, portionsFor([...family], meal.slot), settings.staples, familyAllergens(family));

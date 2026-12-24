@@ -25,7 +25,7 @@ The AI picks dishes; code enforces the rules. Allergens, and any meat or egg tha
 1. Run the files in `supabase/migrations`, in order, on the Supabase project.
 2. Give the app role a login: `alter role kitchen_app login password '<long random password>';`
 3. Set the variables in `.env.example` in Vercel, then redeploy. The sign-in page lists anything still missing.
-4. Sign in with the `COOK_EMAIL` address, add the family, add food, make a plan.
+4. `COOK_EMAIL` can list the whole family, cook first, separated by commas. Sign in with any of those addresses, have the cook check everyone on the Family page, add food, make a plan.
 
 `GMAIL_APP_PASSWORD` is a Google [app password](https://myaccount.google.com/apppasswords), which needs 2-Step Verification on the account.
 
