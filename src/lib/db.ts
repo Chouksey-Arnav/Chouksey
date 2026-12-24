@@ -15,6 +15,10 @@ function connect(): Sql {
     idle_timeout: 20,
     connect_timeout: 10,
     prepare: false, // required by Supabase's transaction pooler
+    // One query at a time per connection. Overlapping queries can hang or return another query's
+    // rows through that pooler, and most pages here run several at once.
+    max_pipeline: 1,
+    query_timeout: 25, // seconds; the database gives up at 15, so this only fires if the pooler goes silent
     ssl: local ? false : { ca: readFileSync(path.join(process.cwd(), "certs/supabase-ca.crt"), "utf8") },
     connection: { search_path: "kitchen" },
     // Keep calendar dates as plain "YYYY-MM-DD" text so time zones can never shift a meal.
