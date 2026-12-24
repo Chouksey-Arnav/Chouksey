@@ -1,16 +1,30 @@
 import "server-only";
 import { z } from "zod";
-import { FOOD, allergensIn, looksNonVeg } from "../foods";
+import { FOOD, allergensIn, looksEgg, looksNonVeg } from "../foods";
 import type { Portion } from "../nutrition";
-import { runAi } from "./providers";
+import { runAi, type Check } from "./providers";
 
 export type Recipe = { steps: string[]; ahead: string; tip: string };
 const shape = z.object({ steps: z.array(z.string().trim().min(3)).min(2).max(14), ahead: z.string(), tip: z.string() });
 
+/** Every line the family will read is checked, not just the steps: "do ahead" and the tip are cooking directions too. */
+export function checkRecipe(raw: unknown, foods: Portion[], avoid: Set<string>): Check<Recipe> {
+  const r = shape.safeParse(raw);
+  if (!r.success) return { problems: ["Give 4 to 9 steps, plus ahead and tip."] };
+  const text = [...r.data.steps, r.data.ahead, r.data.tip].join(" . "), problems: string[] = [];
+  const has = (kind: "nonveg" | "egg") => foods.some((f) => FOOD.get(f.food)?.[kind]);
+  if (!has("nonveg") && looksNonVeg(text)) problems.push("This dish is vegetarian: don't mention meat or fish.");
+  // On its own "bhurji" is just a scramble, and paneer bhurji steps say it often.
+  if (!has("egg") && looksEgg(text.replace(/\bbhurji\b/gi, ""))) problems.push("This dish has no egg: don't mention egg.");
+  // Words like "dairy-free butter" are rare here; being strict is the safe side for allergies.
+  const bad = allergensIn(text, avoid);
+  if (bad.length) problems.push(`Remove every mention of ${bad.join(", ")}: someone is allergic.`);
+  return problems.length ? { problems } : { value: r.data };
+}
+
 export async function writeRecipe(
   meal: { title: string; minutes: number; foods: Portion[]; extras: string[]; veg_swap: string }, portions: number, staples: string, avoid: Set<string>,
 ): Promise<Recipe> {
-  const isNonVeg = meal.foods.some((f) => FOOD.get(f.food)?.nonveg);
   const { value } = await runAi<Recipe>({
     task: "write_recipe", maxTokens: 2500,
     system: `You write short, clear recipes for an Indian home cook. Simple words, one action per step, with times and heat levels.
@@ -28,16 +42,7 @@ Use only the listed ingredients plus everyday salt, spices and water. Don't add 
       type: "object", additionalProperties: false, required: ["steps", "ahead", "tip"],
       properties: { steps: { type: "array", items: { type: "string" } }, ahead: { type: "string" }, tip: { type: "string" } },
     },
-    check: (raw) => {
-      const r = shape.safeParse(raw);
-      if (!r.success) return { problems: ["Give 4 to 9 steps, plus ahead and tip."] };
-      const text = r.data.steps.join(" "), problems: string[] = [];
-      if (!isNonVeg && looksNonVeg(text)) problems.push("This dish is vegetarian: don't mention meat or fish.");
-      // Words like "dairy-free butter" are rare here; being strict is the safe side for allergies.
-      const bad = allergensIn(text, avoid);
-      if (bad.length) problems.push(`Remove every mention of ${bad.join(", ")}: someone is allergic.`);
-      return problems.length ? { problems } : { value: r.data };
-    },
+    check: (raw) => checkRecipe(raw, meal.foods, avoid),
   });
   return value;
 }
