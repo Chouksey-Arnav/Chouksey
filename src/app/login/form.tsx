@@ -15,7 +15,7 @@ export function LoginForm() {
         </>
       ) : (
         <>
-          <p className="text-soft">If <span className="break-all text-ink">{state.email}</span> is in the family, a 6-number code is on its way. It can take a minute, so check spam too.</p>
+          <p className="text-soft">Check the inbox for <span className="break-all text-ink">{state.email}</span>. If it&rsquo;s in the family list, a 6-number code is on its way. If not, an email will say so. It can take a minute, so check spam too.</p>
           <label className="grid gap-2"><span>Code</span>
             <input key="code" className="field text-center text-2xl tracking-[0.4em]" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength={7} required autoFocus /></label>
           <Submit name="intent" value="verify" busy="Checking…">Sign in</Submit>

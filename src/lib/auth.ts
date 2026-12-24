@@ -2,10 +2,11 @@ import "server-only";
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { cache } from "react";
 import { db } from "./db";
 import { env } from "./env";
-import { sendMail } from "./mail";
+import { sendMail, trySend } from "./mail";
 import type { Role } from "./nutrition";
 
 const COOKIE = "kitchen_session", SESSION_DAYS = 90, CODE_MINUTES = 10, MAX_ATTEMPTS = 5;
@@ -40,20 +41,32 @@ export async function sendCode(email: string): Promise<CodeResult> {
   const member = await findMember(email);
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   // Limits apply to every address, known or not, and a lock stops parallel requests slipping past them.
+  let tellStranger = false;
   const refused = await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${"code:" + email}))`;
-    const [n] = await tx<{ recent: number; last_hour: number; by_ip: number }[]>`select
+    const [n] = await tx<{ recent: number; last_hour: number; by_ip: number; strangers: number }[]>`select
       (select count(*)::int from login_codes where email = ${email} and created_at > now() - interval '40 seconds') as recent,
       (select count(*)::int from login_codes where email = ${email} and created_at > now() - interval '1 hour') as last_hour,
-      (select count(*)::int from login_codes where ip = ${ip} and created_at > now() - interval '1 hour') as by_ip`;
+      (select count(*)::int from login_codes where ip = ${ip} and created_at > now() - interval '1 hour') as by_ip,
+      (select count(*)::int from login_codes where code_hash is null and created_at > now() - interval '1 day') as strangers`;
     if (n!.recent) return "A code was just sent. Give it a minute, and check spam too.";
     if (n!.last_hour >= 6 || n!.by_ip >= 25) return "Too many codes asked for. Try again in an hour.";
+    // Anyone can type anyone's address here, so these stay rare: one an hour per address, 20 a day in all.
+    tellStranger = !member && !n!.last_hour && n!.strangers < 20;
     await tx`insert into login_codes (email, ip, code_hash, expires_at)
       values (${email}, ${ip}, ${member ? hashCode(email, code) : null}, now() + ${`${CODE_MINUTES} minutes`}::interval)`;
     return null;
   });
   if (refused) return { ok: false, message: refused };
-  if (!member) return { ok: true }; // same answer as for family, so strangers learn nothing
+  if (!member) {
+    // The screen says the same as for family; only the owner of the inbox finds out. Sent afterwards, so timing gives nothing away.
+    if (tellStranger) after(() => trySend({
+      to: email, subject: "This email isn't in the Chouksey Kitchen family", heading: "You're not in the family list yet",
+      lines: ["Someone tried to sign in to Chouksey Kitchen with this email address, but it isn't in the family list, so there is no code.",
+        "If that was you, ask the family's cook to add this address on the Family page, or sign in with the address they added. If it wasn't you, you can ignore this email."],
+    }));
+    return { ok: true };
+  }
 
   try {
     await sendMail({
