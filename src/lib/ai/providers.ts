@@ -75,7 +75,8 @@ async function gemini(job: Job<unknown>, prompt: string, model: string): Promise
       generation_config: { thinking_level: job.images ? "medium" : "low", max_output_tokens: 16_000 },
       response_format: { type: "text", mime_type: "application/json", schema: job.schema },
     },
-    { timeout_ms: 60_000, retries: { strategy: "none" } },
+    // A slow text answer isn't worth waiting for: Groq is usually ready again by then.
+    { timeout_ms: job.images ? 60_000 : 30_000, retries: { strategy: "none" } },
   ).catch((e: unknown) => {
     const status = (e as { status?: unknown } | null)?.status;
     const wait = status === 429 && /retry in (\d+)/i.exec(String((e as Error).message))?.[1];
@@ -134,7 +135,7 @@ export async function runAi<T>(job: Job<T>): Promise<{ value: T; model: string }
         return { value: result.value, model: next.model };
       }
       await log(job.task, next.model, false, result.problems.join(" "), started);
-      if (++next.wrong >= 3) next.done = true;
+      if (++next.wrong >= 4) next.done = true;
       next.problems = result.problems;
     } catch (e) {
       await log(job.task, next.model, false, e instanceof Error ? e.message : String(e), started);

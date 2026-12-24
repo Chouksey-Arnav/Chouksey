@@ -53,7 +53,7 @@ describe("checking the AI's answer", () => {
   });
   it("catches silly portions and repeats", () => {
     expect(problems(four({ dinner: { foods: [{ food: "spinach", grams: 20 }] } }))).toContain("kcal"); expect(problems(four({ dinner: { foods: [{ food: "atta", grams: 500 }] } }))).toContain("kcal");
-    expect(problems(four({ dinner: { title: "Dish lunch" } }))).toContain("already used"); expect(problems(four(), { usedTitles: ["dish dinner"] })).toContain("already used");
+    expect(problems(four({ dinner: { title: "Dish lunch" } }))).toContain("already used"); expect(problems(four({ dinner: { title: "Dish lunch" } }), { allowRepeats: true })).toBe(""); expect(problems(four(), { usedTitles: ["dish dinner"] })).toContain("already used");
   });
   it("keeps the good meals and only asks again for the bad one", () => {
     const kept = new Map();

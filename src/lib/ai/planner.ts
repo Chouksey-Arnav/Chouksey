@@ -90,6 +90,8 @@ export function checkMeals(
     days: string[]; slots?: Slot[]; foods: Food[]; avoid: Set<string>; usedTitles: string[]; refs: Map<string, string>; fixedRequest?: string;
     /** Good meals from earlier tries. New good ones are added, so only bad ones need asking for again. */
     kept?: Map<string, NewMeal>;
+    /** Variety is a wish, not a safety rule: after one more try, a repeated dish beats having no plan. */
+    allowRepeats?: boolean;
   },
 ): Check<NewMeal[]> {
   const parsed = rawPlan.safeParse(raw);
@@ -122,7 +124,7 @@ export function checkMeals(
     if (bad.length) problems.push(`${at}: "${m.title}" seems to contain ${bad.join(", ")}, which someone is allergic to.`);
 
     const title = clean(m.title, 90);
-    if (titles.has(title.toLowerCase())) problems.push(`${at}: "${title}" is already used. Choose a different dish.`);
+    if (!ctx.allowRepeats && titles.has(title.toLowerCase())) problems.push(`${at}: "${title}" is already used. Choose a different dish.`);
     if (problems.length > before) continue;
     titles.add(title.toLowerCase());
 
@@ -222,6 +224,7 @@ export async function planMeals(input: PlanInput, days: string[]): Promise<{ mea
       meals.length && `Foods already on the shopping list, prefer these over new ones: ${[...new Set(meals.flatMap((m) => m.foods.map((f) => f.food)))].filter((k) => !input.pantry.some((p) => p.food_key === k)).join(", ") || "none"}`,
     ].filter(Boolean).join("\n\n");
     const kept = new Map<string, NewMeal>();
+    let tries = 0;
     const prompt = () => {
       const taken = [...meals, ...kept.values()].map((m) => m.title);
       const todo = chunk.flatMap((d) => {
@@ -232,7 +235,7 @@ export async function planMeals(input: PlanInput, days: string[]): Promise<{ mea
     };
     const { value, model } = await runAi({
       task: "plan_meals", system: SYSTEM, prompt, schema: planSchema(chunk, foods, [...refs.keys()]), maxTokens: 5000,
-      check: (raw) => checkMeals(raw, { days: chunk, foods, avoid, usedTitles: meals.map((m) => m.title), refs, kept }),
+      check: (raw) => checkMeals(raw, { days: chunk, foods, avoid, usedTitles: meals.map((m) => m.title), refs, kept, allowRepeats: ++tries > 1 }),
     });
     meals.push(...value);
     used.add(model);
