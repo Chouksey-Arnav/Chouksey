@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { allowedFoods, checkMeals, plannable, planSchema, type PlanInput } from "@/lib/ai/planner";
+
+const person = { id: "1", name: "Mom", role: "cook" as const, age: 40, sex: null, diet: "veg" as const, allergies: [] as string[], dislikes: "" };
+const pantry = (...keys: string[]) => keys.map((k) => ({ name: k, quantity: "", food_key: k, use_soon: false }));
+const input = (over: Partial<PlanInput>): PlanInput => ({ family: [person], pantry: [], settings: { breakfast_favourites: "", priorities: "", routine: "", staples: "" }, allowNonVeg: false, note: "", requests: [], ...over });
+const keys = (i: PlanInput) => allowedFoods(i).map((f) => f.key);
+
+describe("what the AI may choose from", () => {
+  it("has no meat or egg unless it's in the kitchen", () => { const k = keys(input({ allowNonVeg: true })); expect(k).not.toContain("chicken"); expect(k).not.toContain("egg"); });
+  it("allows only the meat that's there, and only when switched on", () => {
+    expect(keys(input({ pantry: pantry("chicken"), allowNonVeg: true }))).toContain("chicken");
+    expect(keys(input({ pantry: pantry("chicken"), allowNonVeg: true }))).not.toContain("fish");
+    expect(keys(input({ pantry: pantry("chicken") }))).not.toContain("chicken");
+  });
+  it("removes allergens even when they're at home", () => {
+    const k = keys(input({ family: [{ ...person, allergies: ["dairy", "peanut"] }], pantry: pantry("paneer", "peanuts") }));
+    for (const x of ["paneer", "milk", "curd", "ghee", "butter", "cheese", "cream", "peanuts", "peanut_butter"]) expect(k).not.toContain(x);
+    expect(k).toContain("tofu");
+  });
+  it("builds a schema Groq's strict mode accepts", () => {
+    const walk = (s: any): void => {
+      if (s?.type === "object") { expect(s.additionalProperties).toBe(false); expect([...s.required].sort()).toEqual(Object.keys(s.properties).sort()); Object.values(s.properties).forEach(walk); }
+      if (s?.type === "array") walk(s.items);
+    };
+    walk(planSchema(["2026-01-01"], allowedFoods(input({})), ["R1"]));
+  });
+  it("holds back requests that can't be cooked", () => {
+    const foods = allowedFoods(input({})), ask = (dish: string) => ({ id: "x", dish, note: "" });
+    expect(plannable(ask("Chicken biryani"), foods, new Set())).toBe(false); expect(plannable(ask("Pizza"), foods, new Set(["dairy"]))).toBe(false); expect(plannable(ask("Pav bhaji"), foods, new Set())).toBe(true);
+  });
+});
+
+describe("checking the AI's answer", () => {
+  const day = "2026-01-01";
+  const meal = (slot: string, title: string, over = {}) => ({ day, slot, title, why: "Good.", minutes: 20, foods: [{ food: "atta", grams: 80 }, { food: "spinach", grams: 100 }], extras: [], request: "none", veg_swap: "", ...over });
+  const four = (over: Record<string, object> = {}) => ({ meals: ["breakfast", "lunch", "snack", "dinner"].map((s) => meal(s, `Dish ${s}`, over[s])) });
+  const ctx = (over = {}) => ({ days: [day], foods: allowedFoods(input({})), avoid: new Set<string>(), usedTitles: [] as string[], refs: new Map([["R1", "id-1"]]), ...over });
+  const problems = (raw: unknown, over = {}) => { const r = checkMeals(raw, ctx(over)); return "problems" in r ? r.problems.join(" ") : ""; };
+
+  it("accepts a good day", () => expect(checkMeals(four(), ctx())).toHaveProperty("value.length", 4));
+  it("catches a missing meal", () => expect(problems({ meals: four().meals.slice(1) })).toContain("Missing breakfast"));
+  it("catches foods that aren't allowed", () => expect(problems(four({ dinner: { foods: [{ food: "chicken", grams: 200 }, { food: "rice", grams: 80 }] } }))).toContain("not an allowed food"));
+  it("catches meat, egg and allergens hidden in words", () => {
+    expect(problems(four({ dinner: { title: "Chicken curry" } }))).toContain("isn't allowed"); expect(problems(four({ dinner: { extras: ["fish sauce"] } }))).toContain("meat or fish");
+    expect(problems(four({ snack: { title: "Egg toast" } }))).toContain("egg"); expect(problems(four({ snack: { title: "Peanut chaat" } }), { avoid: new Set(["peanut"]) })).toContain("peanut");
+  });
+  it("catches silly portions and repeats", () => {
+    expect(problems(four({ dinner: { foods: [{ food: "spinach", grams: 20 }] } }))).toContain("kcal"); expect(problems(four({ dinner: { foods: [{ food: "atta", grams: 500 }] } }))).toContain("kcal");
+    expect(problems(four({ dinner: { title: "Dish lunch" } }))).toContain("already used"); expect(problems(four(), { usedTitles: ["dish dinner"] })).toContain("already used");
+  });
+  it("uses each request once and ignores made-up ones", () => {
+    const r = checkMeals(four({ lunch: { request: "R1" }, dinner: { request: "R1" }, snack: { request: "R9" } }), ctx());
+    expect("value" in r && r.value.filter((m) => m.request_id === "id-1")).toHaveLength(1);
+  });
+  it.each([null, {}, { meals: "x" }, { meals: [{}] }, []])("survives junk %j", (raw) => expect(checkMeals(raw, ctx())).toHaveProperty("problems"));
+});

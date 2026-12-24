@@ -1,0 +1,115 @@
+# key | label | group | flags | aliases | USDA description prefix (exact start) or =manual kcal,protein,fibre,iron,calcium,vitC,vitA,folate,B12,zinc
+# flags: a:<allergen>  nonveg  egg  staple
+atta|Whole wheat flour (atta)|grain|a:gluten|atta,wheat flour,whole wheat flour,roti flour,chapati flour|Wheat flour, whole-grain (Includes
+maida|White flour (maida)|grain|a:gluten|maida,all purpose flour,plain flour,white flour|Wheat flour, white, all-purpose, unenriched
+rice|Rice|grain||rice,basmati,basmati rice,white rice,chawal|Rice, white, long-grain, regular, raw, unenriched
+brown_rice|Brown rice|grain||brown rice|Rice, brown, long-grain, raw
+poha|Poha (flattened rice)|grain||poha,flattened rice,aval,chivda|=350,6.6,1.5,4.5,10,0,0,10,0,1.0
+puffed_rice|Puffed rice (murmura)|grain||puffed rice,murmura,mamra|=402,6.3,1.7,0.8,6,0,0,10,0,1.0
+suji|Semolina (suji)|grain|a:gluten|suji,sooji,semolina,rava,rawa|Semolina, unenriched
+oats|Oats|grain|a:gluten|oats,oatmeal,rolled oats|Oats
+dalia|Broken wheat (dalia)|grain|a:gluten|dalia,broken wheat,bulgur,cracked wheat|Bulgur, dry
+ragi|Ragi flour|grain||ragi,nachni,finger millet|=328,7.2,11.2,4.6,364,0,1,35,0,2.5
+bajra|Bajra flour|grain||bajra,pearl millet,millet|Millet flour
+jowar|Jowar flour|grain||jowar,sorghum|Sorghum flour, whole-grain
+quinoa|Quinoa|grain||quinoa|Quinoa, uncooked
+bread|Whole wheat bread|grain|a:gluten|bread,brown bread,whole wheat bread,sandwich bread,toast|Bread, whole-wheat, commercially prepared
+white_bread|White bread or pav|grain|a:gluten|white bread,pav,buns,burger buns|Bread, white, commercially prepared (includes
+pasta|Pasta|grain|a:gluten|pasta,macaroni,spaghetti,penne|Pasta, dry, unenriched
+noodles|Noodles|grain|a:gluten|noodles,hakka noodles,maggi|Pasta, dry, unenriched
+vermicelli|Vermicelli (semiya)|grain|a:gluten|vermicelli,semiya,sevai,seviyan|Pasta, dry, unenriched
+cornflour|Corn flour or makki atta|grain||makki atta,maize flour,cornmeal,makka|Cornmeal, whole-grain, yellow
+tortilla|Tortilla or wrap|grain|a:gluten|tortilla,tortillas,wrap,wraps|Tortillas, ready-to-bake or -fry, flour, refrigerated
+batter|Idli or dosa batter|grain||idli batter,dosa batter,dosa,idli,batter|=150,5.0,1.5,0.9,20,0,0,40,0,0.6
+toor_dal|Toor dal|dal||toor dal,tur dal,arhar dal,arhar,pigeon peas|Pigeon peas (red gram), mature seeds, raw
+moong_dal|Moong dal|dal||moong dal,mung dal,yellow moong,moong,green moong,mung beans,sprouts,moong sprouts|Mung beans, mature seeds, raw
+masoor_dal|Masoor dal|dal||masoor dal,masoor,red lentils,lentils,lentil,dal,daal|Lentils, raw
+chana_dal|Chana dal|dal||chana dal,split chickpeas,bengal gram|Chickpeas (garbanzo beans, bengal gram), mature seeds, raw
+urad_dal|Urad dal|dal||urad dal,urad,black gram|Mungo beans, mature seeds, raw
+chole|Chickpeas (chole)|dal||chole,chickpeas,chickpea,kabuli chana,garbanzo,garbanzo beans,chana|Chickpeas (garbanzo beans, bengal gram), mature seeds, raw
+kala_chana|Kala chana|dal||kala chana,black chana,brown chickpeas|Chickpeas (garbanzo beans, bengal gram), mature seeds, raw
+rajma|Kidney beans (rajma)|dal||rajma,kidney beans,red beans|Beans, kidney, red, mature seeds, raw
+lobia|Black-eyed peas (lobia)|dal||lobia,black eyed peas,black-eyed peas,chawli|Cowpeas, common (blackeyes, crowder, southern), mature seeds, raw
+black_beans|Black beans|dal||black beans|Beans, black, mature seeds, raw
+besan|Besan (gram flour)|dal||besan,gram flour,chickpea flour|Chickpea flour (besan)
+soya_chunks|Soya chunks|protein|a:soy|soya chunks,soy chunks,nutrela,soya,tvp|Soy flour, defatted
+tofu|Tofu|protein|a:soy|tofu|Tofu, raw, firm, prepared with calcium sulfate
+paneer|Paneer|protein|a:dairy|paneer,cottage cheese block|=296,19.1,0,0.2,480,0,190,30,0.8,2.6
+milk|Milk|dairy|a:dairy|milk,doodh,whole milk|Milk, whole, 3.25% milkfat, with added vitamin D
+curd|Curd (yogurt)|dairy|a:dairy|curd,yogurt,yoghurt,dahi,greek yogurt,buttermilk,chaas|Yogurt, plain, whole milk
+cheese|Cheese|dairy|a:dairy|cheese,mozzarella,cheddar,cheese slices|Cheese, mozzarella, part skim milk
+butter|Butter|fat|a:dairy|butter,makhan|Butter, salted
+ghee|Ghee|fat|a:dairy|ghee|Butter, Clarified butter (ghee)
+cream|Cream|dairy|a:dairy|cream,malai,fresh cream|Cream, fluid, heavy whipping
+oil|Cooking oil|fat||oil,cooking oil,olive oil,sunflower oil,vegetable oil,mustard oil|Oil, sunflower, linoleic (less than 60%)
+egg|Eggs|protein|egg,a:egg|egg,eggs,anda|Egg, whole, raw, fresh
+chicken|Chicken|protein|nonveg|chicken,murgh,chicken breast,chicken thighs,ground chicken|Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw
+mutton|Mutton or lamb|protein|nonveg|mutton,lamb,goat,keema|Lamb, ground, raw
+fish|Fish|protein|nonveg,a:fish|fish,salmon,tilapia,cod,machli|Fish, tilapia, raw
+shrimp|Shrimp|protein|nonveg,a:shellfish|shrimp,shrimps,prawn,prawns,jhinga|=85,20.1,0,0.52,64,0,54,19,1.1,1.34
+turkey|Turkey|protein|nonveg|turkey,ground turkey|Turkey, ground, raw
+spinach|Spinach (palak)|leafy||spinach,palak|Spinach, raw
+methi|Fenugreek leaves (methi)|leafy||methi,fenugreek leaves,kasuri methi|=49,4.4,4.0,1.9,395,52,117,84,0,0.5
+kale|Kale|leafy||kale|Kale, raw
+mustard_greens|Mustard greens (sarson)|leafy||sarson,mustard greens,saag|Mustard greens, raw
+amaranth|Amaranth leaves (chaulai)|leafy||amaranth,chaulai,chauli leaves|Amaranth leaves, raw
+coriander|Coriander leaves|leafy||coriander,cilantro,dhania,coriander leaves,hara dhania|Coriander (cilantro) leaves, raw
+mint|Mint (pudina)|leafy||mint,pudina|Spearmint, fresh
+lettuce|Lettuce|leafy||lettuce,salad leaves,salad greens,romaine|Lettuce, cos or romaine, raw
+cabbage|Cabbage|veg||cabbage,patta gobi,band gobi|Cabbage, raw
+cauliflower|Cauliflower|veg||cauliflower,gobi,phool gobi,gobhi|Cauliflower, raw
+broccoli|Broccoli|veg||broccoli|Broccoli, raw
+potato|Potato|veg||potato,potatoes,aloo|Potatoes, flesh and skin, raw
+sweet_potato|Sweet potato|veg||sweet potato,sweet potatoes,shakarkandi|Sweet potato, raw, unprepared
+onion|Onion|veg||onion,onions,pyaz,pyaaz,red onion,spring onion,green onion,scallions|Onions, raw
+tomato|Tomato|veg||tomato,tomatoes,tamatar,cherry tomatoes|Tomatoes, red, ripe, raw, year round average
+carrot|Carrot|veg||carrot,carrots,gajar|Carrots, raw
+peas|Green peas|veg||peas,green peas,matar,mutter,frozen peas|Peas, green, raw
+beans|Green beans|veg||beans,green beans,french beans|Beans, snap, green, raw
+okra|Okra (bhindi)|veg||okra,bhindi,lady finger,ladyfinger|Okra, raw
+eggplant|Eggplant (baingan)|veg||eggplant,baingan,brinjal,aubergine|Eggplant, raw
+capsicum|Bell pepper (capsicum)|veg||capsicum,bell pepper,bell peppers,shimla mirch,green pepper,red pepper,peppers|Peppers, sweet, red, raw
+lauki|Bottle gourd (lauki)|veg||lauki,bottle gourd,dudhi,ghiya|Gourd, white-flowered (calabash), raw
+karela|Bitter gourd (karela)|veg||karela,bitter gourd,bitter melon|Balsam-pear (bitter gourd), pods, raw
+turai|Ridge gourd (turai)|veg||turai,tori,ridge gourd,tinda|Gourd, dishcloth (towelgourd), raw
+zucchini|Zucchini|veg||zucchini,courgette,squash|Squash, summer, zucchini, includes skin, raw
+pumpkin|Pumpkin (kaddu)|veg||pumpkin,kaddu,butternut squash|Pumpkin, raw
+beetroot|Beetroot|veg||beetroot,beet,beets,chukandar|Beets, raw
+radish|Radish (mooli)|veg||radish,mooli,muli|Radishes, raw
+cucumber|Cucumber|veg||cucumber,cucumbers,kheera,kakdi|Cucumber, with peel, raw
+mushroom|Mushrooms|veg||mushroom,mushrooms|Mushrooms, white, raw
+corn|Sweet corn|veg||corn,sweet corn,bhutta|Corn, sweet, yellow, raw
+drumstick|Drumstick (moringa pods)|veg||drumstick,drumsticks,moringa|Drumstick pods, raw
+green_chilli|Green chilli|veg||green chilli,green chili,chilli,chillies,hari mirch,jalapeno|Peppers, hot chili, green, raw
+ginger|Ginger|veg||ginger,adrak|Ginger root, raw
+garlic|Garlic|veg||garlic,lehsun|Garlic, raw
+avocado|Avocado|fruit||avocado,avocados|Avocados, raw, all commercial varieties
+coconut|Coconut|fruit||coconut,nariyal,desiccated coconut,coconut milk|Nuts, coconut meat, raw
+lemon|Lemon|fruit||lemon,lemons,nimbu,lime,limes|Lemon juice, raw
+banana|Banana|fruit||banana,bananas,kela|Bananas, raw
+apple|Apple|fruit||apple,apples,seb|Apples, raw, with skin
+orange|Orange|fruit||orange,oranges,santra,mandarin,clementine,clementines|Oranges, raw, all commercial varieties
+guava|Guava|fruit||guava,amrood|Guavas, common, raw
+mango|Mango|fruit||mango,mangoes,mangos,aam|Mangos, raw
+papaya|Papaya|fruit||papaya,papita|Papayas, raw
+grapes|Grapes|fruit||grapes,grape,angoor|Grapes, red or green (European type
+berries|Berries|fruit||berries,strawberry,strawberries,blueberries,raspberries|Strawberries, raw
+pomegranate|Pomegranate|fruit||pomegranate,anaar,anar|Pomegranates, raw
+pear|Pear|fruit||pear,pears|Pears, raw
+watermelon|Watermelon|fruit||watermelon,melon,muskmelon,cantaloupe|Watermelon, raw
+dates|Dates|fruit||dates,khajur|Dates, medjool
+raisins|Raisins|fruit||raisins,kishmish|Raisins, dark, seedless
+almonds|Almonds|nuts|a:nuts|almonds,almond,badam|Nuts, almonds
+cashews|Cashews|nuts|a:nuts|cashews,cashew,kaju|Nuts, cashew nuts, raw
+walnuts|Walnuts|nuts|a:nuts|walnuts,walnut,akhrot|Nuts, walnuts, english
+peanuts|Peanuts|nuts|a:peanut|peanuts,peanut,moongphali,groundnuts|Peanuts, all types, raw
+peanut_butter|Peanut butter|nuts|a:peanut|peanut butter|Peanut butter, smooth style, without salt
+makhana|Makhana (fox nuts)|nuts||makhana,fox nuts,phool makhana,lotus seeds|Seeds, lotus seeds, dried
+sesame|Sesame seeds (til)|nuts|a:sesame|sesame,til,sesame seeds,tahini|Seeds, sesame seeds, whole, dried
+flax|Flax seeds|nuts||flax,flaxseed,flax seeds,alsi|Seeds, flaxseed
+chia|Chia seeds|nuts||chia,chia seeds|Seeds, chia seeds, dried
+pumpkin_seeds|Pumpkin seeds|nuts||pumpkin seeds,pepitas|Seeds, pumpkin and squash seed kernels, dried
+jaggery|Jaggery (gur)|sweet||jaggery,gur|=383,0.4,0,5.4,80,0,0,0,0,0.3
+sugar|Sugar|sweet||sugar,cheeni|Sugars, granulated
+honey|Honey|sweet||honey,shahad|Honey
+tamarind|Tamarind|other||tamarind,imli|Tamarinds, raw

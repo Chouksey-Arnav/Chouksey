@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+/* Colours, type and shapes measured from kolly.ai. */
+@theme {
+  --color-page: oklch(0.966 0.005 106.5);
+  --color-paper: rgb(247 247 242);
+  --color-ink: oklch(0.153 0.006 107.1);
+  --color-soft: oklch(0.394 0.023 107.4);
+  --color-line: rgb(205 208 200);
+  --color-tint: color-mix(in oklab, var(--color-ink) 3%, transparent);
+  --color-tint-2: color-mix(in oklab, var(--color-ink) 7%, transparent);
+  --color-good: rgb(16 185 129);
+  --color-warn: rgb(245 158 11);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+}
+
+@layer base {
+  * { border-color: var(--color-line); }
+  html { background: var(--color-page); color: var(--color-ink); -webkit-text-size-adjust: 100%; }
+  body { font-size: 16px; line-height: 28px; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { text-wrap: balance; }
+  button, summary, select, label:has(input[type="checkbox"], input[type="radio"]) { cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+  summary { list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+}
+
+@layer components {
+  .title { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.025em; font-size: 40px; line-height: 44px; }
+  .heading { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.02em; font-size: 28px; line-height: 34px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 18px; border-radius: 999px; font-size: 15px; line-height: 22px; white-space: nowrap; transition: background-color .15s, opacity .15s; }
+  .btn:disabled { opacity: .55; }
+  .btn-main { background: var(--color-ink); color: var(--color-paper); }
+  .btn-main:hover:not(:disabled) { background: color-mix(in oklab, var(--color-ink) 88%, white); }
+  .btn-quiet { background: var(--color-tint-2); }
+  .btn-quiet:hover:not(:disabled) { background: color-mix(in oklab, var(--color-ink) 12%, transparent); }
+  .btn-plain:hover:not(:disabled) { background: var(--color-tint-2); }
+  .field { width: 100%; min-height: 48px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-paper); padding: 10px 14px; font-size: 16px; line-height: 26px; color: var(--color-ink); }
+  .field::placeholder { color: color-mix(in oklab, var(--color-soft) 75%, transparent); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px; font-size: 13px; line-height: 20px; background: var(--color-tint-2); }
+  .chip-good { background: rgb(209 250 229); color: rgb(6 78 59); }
+  .chip-warn { background: rgb(254 243 199); color: rgb(120 53 15); }
+  .chip-bad { background: rgb(255 228 230); color: rgb(136 19 55); }
+  .card { border-radius: 16px; background: var(--color-tint); }
+  .check { width: 20px; height: 20px; accent-color: var(--color-ink); flex: none; }
+
+  /* Kolly's grainy gradient panels: one per meal. */
+  .panel { position: relative; overflow: hidden; border-radius: 12px; }
+  .panel::before { content: ""; position: absolute; inset: 0; opacity: .22; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='250' height='250'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  .panel > * { position: relative; }
+  .panel-breakfast { background-image: linear-gradient(rgb(141 115 89), rgb(118 89 89)); }
+  .panel-lunch { background-image: linear-gradient(rgb(156 168 143), rgb(89 99 82)); }
+  .panel-snack { background-image: linear-gradient(rgb(123 98 125), rgb(143 105 118)); }
+  .panel-dinner { background-image: linear-gradient(rgb(99 124 134), rgb(119 133 153)); }
+}
+
+@media (min-width: 768px) { .title { font-size: 48px; line-height: 53px; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
