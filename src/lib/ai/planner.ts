@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { formatDay } from "../dates";
-import { FOOD, FOODS, allergensIn, looksEgg, looksNonVeg, type Food } from "../foods";
+import { FOOD, FOODS, allergensIn, looksEgg, looksNonVeg, matchFood, type Food } from "../foods";
 import { nutritionOf, SLOTS, type Eater, type Portion, type Slot } from "../nutrition";
 import { runAi, type Check, type Schema } from "./providers";
 
@@ -73,6 +73,14 @@ const rawPlan = z.object({
 
 const clean = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
 
+/** "palak" or "whole wheat flour" is fine when it plainly means one allowed food. Anything risky is not guessed at. */
+function sameFood(name: string, allowed: Set<string>, avoid: Set<string>): string | undefined {
+  const words = name.replace(/_/g, " ");
+  if (looksNonVeg(words) || looksEgg(words) || allergensIn(words, avoid).length) return undefined;
+  const key = matchFood(words)?.key;
+  return key && allowed.has(key) ? key : undefined;
+}
+
 /** Re-checks everything the model says. Nothing reaches the family's plan without passing here. */
 export function checkMeals(
   raw: unknown,
@@ -90,8 +98,9 @@ export function checkMeals(
     if (!ctx.days.includes(m.day) || bySlot.has(`${m.day} ${m.slot}`)) continue;
     const merged = new Map<string, number>();
     for (const f of m.foods) {
-      if (!allowed.has(f.food)) { problems.push(`${at}: "${f.food}" is not an allowed food.`); continue; }
-      merged.set(f.food, Math.min(500, (merged.get(f.food) ?? 0) + Math.max(1, Math.round(f.grams))));
+      const food = allowed.has(f.food) ? f.food : sameFood(f.food, allowed, ctx.avoid);
+      if (!food) { problems.push(`${at}: "${clean(f.food, 40)}" is not an allowed food.`); continue; }
+      merged.set(food, Math.min(500, (merged.get(food) ?? 0) + Math.max(1, Math.round(f.grams))));
     }
     const foods = [...merged].map(([food, grams]) => ({ food, grams }));
     const kcal = nutritionOf(foods).kcal;

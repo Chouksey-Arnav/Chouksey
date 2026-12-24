@@ -41,6 +41,12 @@ describe("checking the AI's answer", () => {
   it("accepts a good day", () => expect(checkMeals(four(), ctx())).toHaveProperty("value.length", 4));
   it("catches a missing meal", () => expect(problems({ meals: four().meals.slice(1) })).toContain("Missing breakfast"));
   it("catches foods that aren't allowed", () => expect(problems(four({ dinner: { foods: [{ food: "chicken", grams: 200 }, { food: "rice", grams: 80 }] } }))).toContain("not an allowed food"));
+  it("understands another name for an allowed food, but never guesses at allergens or meat", () => {
+    const named = (food: string, over = {}) => checkMeals(four({ dinner: { foods: [{ food, grams: 100 }, { food: "atta", grams: 80 }] } }), ctx(over));
+    const r = named("palak");
+    expect("value" in r && r.value.find((m) => m.slot === "dinner")!.foods.map((f) => f.food)).toContain("spinach");
+    for (const [food, avoid] of [["peanut_oil", ["peanut"]], ["chicken_masala", []], ["egg", []], ["unicorn", []]] as [string, string[]][]) expect(named(food, { avoid: new Set(avoid) })).toHaveProperty("problems");
+  });
   it("catches meat, egg and allergens hidden in words", () => {
     expect(problems(four({ dinner: { title: "Chicken curry" } }))).toContain("isn't allowed"); expect(problems(four({ dinner: { extras: ["fish sauce"] } }))).toContain("meat or fish");
     expect(problems(four({ snack: { title: "Egg toast" } }))).toContain("egg"); expect(problems(four({ snack: { title: "Peanut chaat" } }), { avoid: new Set(["peanut"]) })).toContain("peanut");

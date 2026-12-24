@@ -15,7 +15,8 @@ type Job<T> = {
 
 /** An error whose message is safe and useful to show to the family. */
 export class FriendlyError extends Error {}
-class RateLimited extends Error { constructor(readonly retryAfter: number) { super(`rate limited, retry after ${retryAfter}s`); } }
+/** The provider is fine but can't answer right now. `wait` is seconds, when it told us. */
+class Busy extends Error { constructor(message: string, readonly wait?: number) { super(message); } }
 
 async function groq(job: Job<unknown>, prompt: string, model: string): Promise<string> {
   // Groq's free tier allows 8K tokens a minute and counts the reserved answer, so stay inside it.
@@ -31,13 +32,28 @@ async function groq(job: Job<unknown>, prompt: string, model: string): Promise<s
       response_format: { type: "json_schema", json_schema: { name: job.task, strict: true, schema: job.schema } },
     }),
   });
-  if (res.status === 429) throw new RateLimited(Number(res.headers.get("retry-after")) || 60);
-  if (!res.ok) throw new Error(`Groq ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (res.status === 429) { const wait = Number(res.headers.get("retry-after")) || 60; throw new Busy(`Groq 429, retry after ${wait}s`, wait); }
+  if (!res.ok) {
+    const text = await res.text();
+    if (res.status >= 500) throw new Busy(`Groq ${res.status}: ${text.slice(0, 300)}`);
+    // Even in strict mode Groq sometimes refuses its own answer over one wrong word. It sends the
+    // answer along, so let our own checks judge it: they repair what's safe and explain the rest.
+    const rejected = failedAnswer(text);
+    if (rejected) return rejected;
+    throw new Error(`Groq ${res.status}: ${text.slice(0, 450)}`);
+  }
   const body = (await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
   const choice = body.choices?.[0];
   if (choice?.finish_reason === "length") throw new Error("Groq answer was cut off");
   if (!choice?.message?.content) throw new Error("Groq returned an empty answer");
   return choice.message.content;
+}
+
+function failedAnswer(text: string): string | undefined {
+  try {
+    const answer = (JSON.parse(text) as { error?: { failed_generation?: unknown } }).error?.failed_generation;
+    return typeof answer === "string" && answer.trim() ? answer : answer && typeof answer === "object" ? JSON.stringify(answer) : undefined;
+  } catch { return undefined; }
 }
 
 async function gemini(job: Job<unknown>, prompt: string, model: string): Promise<string> {
@@ -58,7 +74,11 @@ async function gemini(job: Job<unknown>, prompt: string, model: string): Promise
       response_format: { type: "text", mime_type: "application/json", schema: job.schema },
     },
     { timeout_ms: 60_000, retries: { strategy: "none" } },
-  );
+  ).catch((e: unknown) => {
+    const status = (e as { status?: unknown } | null)?.status;
+    if (typeof status === "number" && status >= 500) throw new Busy(e instanceof Error ? e.message : `Gemini ${status}`);
+    throw e; // includes 429: the free quota is used up, so waiting a few seconds won't help
+  });
   if (!result.output_text) throw new Error(`Gemini returned an empty answer (${result.status ?? "no status"})`);
   return result.output_text;
 }
@@ -83,34 +103,39 @@ export async function runAi<T>(job: Job<T>): Promise<{ value: T; model: string }
   if (job.images?.length && !hasGemini) throw new FriendlyError("Photo reading isn't set up yet: the Gemini key is missing. You can still type the list.");
   if (!hasGroq && !hasGemini) throw new FriendlyError("The planner isn't set up yet: no Groq or Gemini key has been added.");
 
-  const route: { call: typeof groq; model: string }[] = [];
-  if (hasGroq && !job.images?.length) route.push({ call: groq, model: names.groq });
-  if (hasGemini) for (const model of new Set(names.gemini)) route.push({ call: gemini, model });
+  const route: { call: typeof groq; model: string; prompt: string; readyAt: number; wrong: number; busy: number; done: boolean }[] = [];
+  const add = (call: typeof groq, model: string) => route.push({ call, model, prompt: job.prompt, readyAt: 0, wrong: 0, busy: 0, done: false });
+  if (hasGroq && !job.images?.length) add(groq, names.groq);
+  if (hasGemini) for (const model of new Set(names.gemini)) add(gemini, model);
 
+  // Always use the first provider that is ready. One that is busy gets another turn after a pause.
   // Two of these must fit inside one 300-second function, so stop starting new tries after a while.
-  const stopAt = Date.now() + 80_000;
-  for (const { call, model } of route) {
-    let prompt = job.prompt, waited = false;
-    for (let attempt = 0; attempt < 2 && Date.now() < stopAt; attempt++) {
-      const started = Date.now();
-      try {
-        const result = parse(job, await call(job, prompt, model));
-        if ("value" in result) {
-          await log(job.task, model, true, "", started);
-          return { value: result.value, model };
-        }
-        await log(job.task, model, false, result.problems.join(" "), started);
-        prompt = `${job.prompt}\n\nYour previous answer broke these rules. Fix them all:\n- ${result.problems.slice(0, 12).join("\n- ")}`;
-      } catch (e) {
-        await log(job.task, model, false, e instanceof Error ? e.message : String(e), started);
-        // With no Gemini to fall back on, a short wait for Groq's per-minute limit is worth it.
-        if (e instanceof RateLimited && !hasGemini && !waited && e.retryAfter <= 60) {
-          waited = true; attempt--;
-          await new Promise((r) => setTimeout(r, e.retryAfter * 1000 + 500));
-          continue;
-        }
-        break;
+  const stopAt = Date.now() + 85_000;
+  while (Date.now() < stopAt) {
+    const left = route.filter((r) => !r.done);
+    if (!left.length) break;
+    const next = left.find((r) => r.readyAt <= Date.now());
+    if (!next) {
+      const at = Math.min(...left.map((r) => r.readyAt));
+      if (at >= stopAt) break;
+      await new Promise((r) => setTimeout(r, at - Date.now()));
+      continue;
+    }
+    const started = Date.now();
+    try {
+      const result = parse(job, await next.call(job, next.prompt, next.model));
+      if ("value" in result) {
+        await log(job.task, next.model, true, "", started);
+        return { value: result.value, model: next.model };
       }
+      await log(job.task, next.model, false, result.problems.join(" "), started);
+      if (++next.wrong >= 2) next.done = true;
+      next.prompt = `${job.prompt}\n\nYour previous answer broke these rules. Fix them all:\n- ${result.problems.slice(0, 12).join("\n- ")}`;
+    } catch (e) {
+      await log(job.task, next.model, false, e instanceof Error ? e.message : String(e), started);
+      const wait = e instanceof Busy ? e.wait ?? 4 * 2 ** next.busy : Infinity;
+      if (wait > 60 || ++next.busy > 4) next.done = true;
+      else next.readyAt = Date.now() + wait * 1000 + 300;
     }
   }
   throw new FriendlyError(job.images?.length
