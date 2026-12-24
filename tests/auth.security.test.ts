@@ -1,0 +1,88 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Security checks for sign-in: who gets a code, who doesn't, and that it can't be used to spam or to guess.
+const world = vi.hoisted(() => ({
+  member: false, recent: 0, last_hour: 0, by_ip: 0, strangers: 0,
+  codeRow: undefined as { id: string; code_hash: string | null } | undefined,
+  inserted: [] as unknown[][], mails: [] as { to: string; subject: string; big?: string; lines: string[] }[], cookies: [] as unknown[][],
+}));
+vi.mock("@/lib/db", () => {
+  const sql: any = (parts: TemplateStringsArray, ...values: unknown[]) => {
+    const q = parts.join("?");
+    if (q.includes("select id from members where email")) return Promise.resolve(world.member ? [{ id: "m1" }] : []);
+    if (q.includes("as recent")) return Promise.resolve([world]);
+    if (q.includes("insert into login_codes")) world.inserted.push(values);
+    if (q.includes("set attempts = attempts + 1")) return Promise.resolve(world.codeRow ? [world.codeRow] : []);
+    if (q.includes("set consumed_at")) return Promise.resolve([{ id: "1" }]);
+    if (q.includes("insert into sessions")) return Promise.resolve([{ member_id: "m1" }]);
+    return Promise.resolve([]);
+  };
+  sql.begin = (fn: (tx: unknown) => unknown) => fn(sql);
+  return { db: () => sql };
+});
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-real-ip": "1.2.3.4" }), cookies: async () => ({ set: (...a: unknown[]) => world.cookies.push(a) }) }));
+vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"); } }));
+vi.mock("next/server", () => ({ after: (fn: () => unknown) => fn() }));
+vi.mock("@/lib/mail", () => { const send = async (m: any) => { world.mails.push(m); return true; }; return { sendMail: send, trySend: send }; });
+
+import { checkCode, sendCode } from "@/lib/auth";
+
+beforeEach(() => {
+  vi.stubEnv("AUTH_SECRET", "test"); vi.stubEnv("COOK_EMAIL", "cook@test.dev");
+  Object.assign(world, { member: false, recent: 0, last_hour: 0, by_ip: 0, strangers: 0, codeRow: undefined, inserted: [], mails: [], cookies: [] });
+});
+
+describe("asking for a sign-in code", () => {
+  it("emails family a code and stores only its hash", async () => {
+    world.member = true;
+    expect(await sendCode("dad@test.dev")).toEqual({ ok: true });
+    const code = world.mails[0]!.big!;
+    expect(code).toMatch(/^\d{6}$/);
+    expect(world.inserted[0]![2]).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(world.inserted)).not.toContain(code);
+  });
+  it("tells a stranger by email, without a code, and gives the screen the same answer as family", async () => {
+    expect(await sendCode("stranger@x.com")).toEqual({ ok: true });
+    expect(world.mails).toHaveLength(1);
+    expect(world.mails[0]).toMatchObject({ to: "stranger@x.com" });
+    expect(JSON.stringify(world.mails[0])).not.toMatch(/\d{6}/);
+    expect(world.inserted[0]![2]).toBeNull();
+  });
+  it.each([["the same address within the hour", { last_hour: 1 }], ["more than 20 strangers in a day", { strangers: 20 }]])("sends nothing for %s, and doesn't say so", async (_, state) => {
+    Object.assign(world, state);
+    expect(await sendCode("stranger@x.com")).toEqual({ ok: true });
+    expect(world.mails).toHaveLength(0);
+  });
+  it("still emails family when the stranger limit is used up", async () => {
+    Object.assign(world, { member: true, strangers: 500 });
+    await sendCode("dad@test.dev");
+    expect(world.mails[0]!.big).toMatch(/^\d{6}$/);
+  });
+  it.each([{ recent: 1 }, { last_hour: 6 }, { by_ip: 25 }])("refuses family and strangers alike past a limit: %o", async (state) => {
+    for (const member of [true, false]) { Object.assign(world, state, { member }); expect(await sendCode("a@test.dev")).toMatchObject({ ok: false }); }
+    expect(world.mails).toHaveLength(0); expect(world.inserted).toHaveLength(0);
+  });
+  it.each(["a@x.com,b@x.com", "a@x.com\nBcc: b@x.com", "<a@x.com>", "nope"])("refuses %j as an address", async (email) => {
+    expect(await sendCode(email)).toMatchObject({ ok: false });
+    expect(world.mails).toHaveLength(0);
+  });
+});
+
+describe("entering a code", () => {
+  it("never signs in a stranger, whatever they type", async () => {
+    world.codeRow = { id: "1", code_hash: null };
+    expect(await checkCode("stranger@x.com", "000000")).toMatchObject({ ok: false });
+    expect(world.cookies).toHaveLength(0);
+  });
+  it("accepts only the right code for that address, in a cookie scripts can't read", async () => {
+    world.member = true;
+    await sendCode("dad@test.dev");
+    const code = world.mails[0]!.big!;
+    world.codeRow = { id: "1", code_hash: world.inserted[0]![2] as string };
+    expect(await checkCode("dad@test.dev", code === "123456" ? "654321" : "123456")).toMatchObject({ ok: false });
+    expect(await checkCode("mom@test.dev", code)).toMatchObject({ ok: false });
+    expect(world.cookies).toHaveLength(0);
+    expect(await checkCode("dad@test.dev", code)).toEqual({ ok: true });
+    expect(world.cookies[0]![2]).toMatchObject({ httpOnly: true, sameSite: "lax" });
+  });
+});
