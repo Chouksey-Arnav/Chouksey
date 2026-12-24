@@ -20,8 +20,8 @@ const person = z.object({
   dislikes: z.string().trim().max(300),
 });
 
-/** Everyone after the cook in COOK_EMAIL joins again by asking for a code, so removing them here alone wouldn't last. */
-const listedInVercel = (email: string | null) => !!email && listedEmails().slice(1).includes(email);
+/** Everyone listed in COOK_EMAIL joins again by asking for a code, so removing them here alone wouldn't last. */
+const listedInVercel = (email: string | null) => !!email && listedEmails().includes(email);
 const inVercel = (email: string) => `${email} is also listed in COOK_EMAIL in Vercel. Take it out there and redeploy first.`;
 
 export async function savePerson(_: Result, form: FormData): Promise<Result> {

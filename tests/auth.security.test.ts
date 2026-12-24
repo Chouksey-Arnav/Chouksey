@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Security checks for sign-in: who gets a code, who doesn't, and that it can't be used to spam or to guess.
 const world = vi.hoisted(() => ({
-  member: false, recent: 0, last_hour: 0, by_ip: 0, told: 0, told_all: 0,
+  member: false, recent: 0, last_hour: 0, by_ip: 0, told: 0, told_all: 0, mailWorks: true, released: [] as unknown[][],
   codeRow: undefined as { id: string; code_hash: string | null } | undefined,
   inserted: [] as unknown[][], mails: [] as { to: string; subject: string; big?: string; lines: string[] }[], cookies: [] as unknown[][], joined: [] as unknown[][],
 }));
@@ -12,7 +12,8 @@ vi.mock("@/lib/db", () => {
     if (q.includes("select id from members where email")) return Promise.resolve(world.member ? [{ id: "m1" }] : []);
     if (q.includes("insert into members")) world.joined.push(values);
     if (q.includes("as recent")) return Promise.resolve([world]);
-    if (q.includes("insert into login_codes")) world.inserted.push(values);
+    if (q.includes("insert into login_codes")) { world.inserted.push(values); return Promise.resolve([{ id: "7" }]); }
+    if (q.includes("set told = false")) world.released.push(values);
     if (q.includes("set attempts = attempts + 1")) return Promise.resolve(world.codeRow ? [world.codeRow] : []);
     if (q.includes("set consumed_at")) return Promise.resolve([{ id: "1" }]);
     if (q.includes("insert into sessions")) return Promise.resolve([{ member_id: "m1" }]);
@@ -24,13 +25,13 @@ vi.mock("@/lib/db", () => {
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-real-ip": "1.2.3.4" }), cookies: async () => ({ set: (...a: unknown[]) => world.cookies.push(a) }) }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"); } }));
 vi.mock("next/server", () => ({ after: (fn: () => unknown) => fn() }));
-vi.mock("@/lib/mail", () => { const send = async (m: any) => { world.mails.push(m); return true; }; return { sendMail: send, trySend: send }; });
+vi.mock("@/lib/mail", () => { const send = async (m: any) => { world.mails.push(m); return world.mailWorks; }; return { sendMail: send, trySend: send }; });
 
 import { checkCode, listedEmails, sendCode } from "@/lib/auth";
 
 beforeEach(() => {
   vi.stubEnv("AUTH_SECRET", "test"); vi.stubEnv("COOK_EMAIL", "cook@test.dev");
-  Object.assign(world, { member: false, recent: 0, last_hour: 0, by_ip: 0, told: 0, told_all: 0, codeRow: undefined, inserted: [], mails: [], cookies: [], joined: [] });
+  Object.assign(world, { mailWorks: true, released: [], member: false, recent: 0, last_hour: 0, by_ip: 0, told: 0, told_all: 0, codeRow: undefined, inserted: [], mails: [], cookies: [], joined: [] });
 });
 
 describe("asking for a sign-in code", () => {
@@ -61,6 +62,12 @@ describe("asking for a sign-in code", () => {
     expect(world.mails).toHaveLength(1);
     expect(world.inserted[0]![3]).toBe(true);
   });
+  it.each([[true, []], [false, [["7"]]]])("gives the allowance back only when the email fails (sent: %s)", async (works, released) => {
+    world.mailWorks = works;
+    expect(await sendCode("stranger@x.com")).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r));
+    expect(world.released).toEqual(released);
+  });
   it("still emails family when the stranger limit is used up", async () => {
     Object.assign(world, { member: true, told_all: 500 });
     await sendCode("dad@test.dev");
@@ -87,7 +94,7 @@ describe("the family list in COOK_EMAIL", () => {
     await sendCode("stranger@x.com");
     expect(world.joined).toEqual([]);
     await sendCode("dad@test.dev");
-    expect(world.joined).toEqual([["cook@test.dev"], ["dad", "dad@test.dev"]]);
+    expect(world.joined).toEqual([["cook@test.dev"], ["cook", "cook@test.dev"], ["dad", "dad@test.dev"]]);
   });
 });
 
