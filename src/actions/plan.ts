@@ -8,7 +8,7 @@ import { writeRecipe } from "@/lib/ai/recipe";
 import { requireMember } from "@/lib/auth";
 import { addDays, daysBetween, formatDay, isDay } from "@/lib/dates";
 import { db } from "@/lib/db";
-import { FOOD } from "@/lib/foods";
+import { FOOD, looksNonVeg } from "@/lib/foods";
 import { trySend } from "@/lib/mail";
 import { portionsFor } from "@/lib/nutrition";
 import { getFamily, getMeal, getPantry, getSettings, getToday, getUpcomingMeals, getWaitingRequests, isId } from "@/lib/queries";
@@ -20,10 +20,11 @@ const explain = (e: unknown): Result => {
   return { ok: false, message: "Something went wrong and nothing was changed. Please try again." };
 };
 
+const hasNonVeg = (pantry: { food_key: string | null }[]) => pantry.some((p) => p.food_key && FOOD.get(p.food_key)?.nonveg);
+
 async function planInput(over: Partial<PlanInput> = {}): Promise<PlanInput> {
   const [family, pantry, settings] = await Promise.all([getFamily(), getPantry(), getSettings()]);
-  const allowNonVeg = pantry.some((p) => p.food_key && FOOD.get(p.food_key)?.nonveg);
-  return { family, pantry, settings, allowNonVeg, note: "", requests: [], ...over };
+  return { family, pantry, settings, allowNonVeg: hasNonVeg(pantry), note: "", requests: [], ...over };
 }
 
 export async function makePlan(_: Result, form: FormData): Promise<Result> {
@@ -43,12 +44,17 @@ export async function makePlan(_: Result, form: FormData): Promise<Result> {
     const requests = await getWaitingRequests({ from: start, to: end });
     const input = await planInput({ note, requests: [...requests], allowNonVeg: form.get("nonveg") === "on" });
     const { meals, madeWith } = await planMeals(input, days);
+    // Only a real "no" is remembered. With no meat at home the question wasn't asked.
+    const nonveg = input.allowNonVeg || !hasNonVeg(pantry);
     // The old plan stays untouched until the new one is complete, then both change together.
     await sql.begin(async (tx) => {
+      // Locked first, so placing a request by hand at the same moment waits for this plan (and the other way round).
+      const accepted = await tx<{ id: string }[]>`select id from requests where status = 'accepted' order by id for update`;
       await tx`delete from meals where day between ${start} and ${end}`;
-      const [plan] = await tx<{ id: string }[]>`insert into plans (start_date, end_date, note, made_with, created_by) values (${start}, ${end}, ${note}, ${madeWith}, ${me.id}) returning id`;
-      // Meals the cook declined or withdrew mid-planning must not come back through an old request id.
-      const live = new Set((await tx<{ id: string }[]>`select id from requests where status = 'accepted'`).map((r) => r.id));
+      const [plan] = await tx<{ id: string }[]>`insert into plans (start_date, end_date, note, made_with, nonveg, created_by) values (${start}, ${end}, ${note}, ${madeWith}, ${nonveg}, ${me.id}) returning id`;
+      // A request that was removed, or placed in another meal, while the AI was busy must not be used here as well.
+      const used = new Set((await tx<{ request_id: string }[]>`select request_id from meals where request_id is not null`).map((m) => m.request_id));
+      const live = new Set(accepted.map((r) => r.id).filter((id) => !used.has(id)));
       for (const m of meals) await tx`insert into meals ${tx(row(m.request_id && !live.has(m.request_id) ? { ...m, request_id: null } : m, plan!.id))}`;
       await tx`delete from plans p where not exists (select 1 from meals where plan_id = p.id)`;
     });
@@ -66,18 +72,28 @@ const row = (m: NewMeal, plan_id: string) => ({
   foods: db().json(m.foods), extras: m.extras, veg_swap: m.veg_swap, request_id: m.request_id,
 });
 
-async function replace(mealId: string, ask: Parameters<typeof replanMeal>[3], allowNonVeg?: boolean): Promise<Result> {
+async function replace(mealId: string, ask: Parameters<typeof replanMeal>[3]): Promise<Result> {
   const meal = await getMeal(mealId);
   if (!meal) return { ok: false, message: "That meal has changed. Refresh the page and try again." };
   if (meal.day < (await getToday())) return { ok: false, message: "That day has already passed." };
   try {
     const others = (await getUpcomingMeals()).filter((m) => m.id !== meal.id).map((m) => m.title);
-    const input = await planInput(allowNonVeg === undefined ? {} : { allowNonVeg });
+    const [[plan], pantry] = await Promise.all([db()<{ nonveg: boolean }[]>`select nonveg from plans where id = ${meal.plan_id}`, getPantry()]);
+    // A plan made without meat stays that way, unless the cook picks a dish that is plainly non-veg.
+    const input = await planInput({ allowNonVeg: hasNonVeg(pantry) && (plan?.nonveg !== false || (!!ask.request && looksNonVeg(ask.request.dish))) });
     if (ask.request && !plannable(ask.request, allowedFoods(input), familyAllergens(input.family)))
       return { ok: false, message: `“${ask.request.dish}” needs meat, fish or egg that isn't in the kitchen, or something a family member is allergic to.` };
     const next = await replanMeal(input, { day: meal.day, slot: meal.slot, currentTitle: meal.title }, others, ask);
-    const saved = await db()`update meals set title = ${next.title}, why = ${next.why}, minutes = ${next.minutes}, foods = ${db().json(next.foods)},
-      extras = ${next.extras}, veg_swap = ${next.veg_swap}, request_id = ${next.request_id}, recipe = null where id = ${meal.id} returning id`;
+    const saved = await db().begin(async (tx) => {
+      if (next.request_id) {
+        // Two statements on purpose: the second must look again after waiting for the lock, or two cooks could place it twice.
+        const [free] = await tx`select id from requests where id = ${next.request_id} and status = 'accepted' for update`;
+        const [taken] = await tx`select id from meals where request_id = ${next.request_id} and id <> ${meal.id}`;
+        if (!free || taken) throw new FriendlyError("That request is already in the plan.");
+      }
+      return tx`update meals set title = ${next.title}, why = ${next.why}, minutes = ${next.minutes}, foods = ${db().json(next.foods)},
+        extras = ${next.extras}, veg_swap = ${next.veg_swap}, request_id = ${next.request_id}, recipe = null where id = ${meal.id} returning id`;
+    });
     if (!saved.length) return { ok: false, message: "That meal was replaced by a newer plan." };
     revalidatePath("/", "layout");
     return { ok: true, message: `Now it's ${next.title}.` };

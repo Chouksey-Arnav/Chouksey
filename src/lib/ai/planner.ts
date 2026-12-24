@@ -142,10 +142,12 @@ export function checkMeals(
     let request_id = ctx.refs.get(m.request) ?? null;
     if (request_id && takenRefs.has(request_id)) request_id = null;
     if (request_id) takenRefs.add(request_id);
+    // Side notes can be dropped rather than sent back: the meal is still good without them.
+    const safe = (s: string) => (allergensIn(s, ctx.avoid).length ? "" : clean(s, 140));
     const animal = foods.some((f) => FOOD.get(f.food)!.nonveg || FOOD.get(f.food)!.egg);
     bySlot.set(`${m.day} ${m.slot}`, {
-      day: m.day, slot: m.slot, title, why: clean(m.why, 140), minutes: Math.min(240, Math.max(3, Math.round(m.minutes) || 20)),
-      foods: sizeUp(foods, m.slot), extras, veg_swap: animal ? clean(m.veg_swap, 140) : "", request_id: ctx.fixedRequest ?? request_id,
+      day: m.day, slot: m.slot, title, why: safe(m.why), minutes: Math.min(240, Math.max(3, Math.round(m.minutes) || 20)),
+      foods: sizeUp(foods, m.slot), extras, veg_swap: animal ? safe(m.veg_swap) : "", request_id: ctx.fixedRequest ?? request_id,
     });
   }
   // A bad meal is fine if the same answer also had a good one for that slot.
