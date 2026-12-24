@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Security checks for sign-in: who gets a code, who doesn't, and that it can't be used to spam or to guess.
 const world = vi.hoisted(() => ({
-  member: false, recent: 0, last_hour: 0, by_ip: 0, strangers: 0,
+  member: false, recent: 0, last_hour: 0, by_ip: 0, told: 0, told_all: 0,
   codeRow: undefined as { id: string; code_hash: string | null } | undefined,
   inserted: [] as unknown[][], mails: [] as { to: string; subject: string; big?: string; lines: string[] }[], cookies: [] as unknown[][], joined: [] as unknown[][],
 }));
@@ -30,7 +30,7 @@ import { checkCode, listedEmails, sendCode } from "@/lib/auth";
 
 beforeEach(() => {
   vi.stubEnv("AUTH_SECRET", "test"); vi.stubEnv("COOK_EMAIL", "cook@test.dev");
-  Object.assign(world, { member: false, recent: 0, last_hour: 0, by_ip: 0, strangers: 0, codeRow: undefined, inserted: [], mails: [], cookies: [], joined: [] });
+  Object.assign(world, { member: false, recent: 0, last_hour: 0, by_ip: 0, told: 0, told_all: 0, codeRow: undefined, inserted: [], mails: [], cookies: [], joined: [] });
 });
 
 describe("asking for a sign-in code", () => {
@@ -49,13 +49,20 @@ describe("asking for a sign-in code", () => {
     expect(JSON.stringify(world.mails[0])).not.toMatch(/\d{6}/);
     expect(world.inserted[0]![2]).toBeNull();
   });
-  it.each([["the same address within the hour", { last_hour: 1 }], ["more than 20 strangers in a day", { strangers: 20 }]])("sends nothing for %s, and doesn't say so", async (_, state) => {
+  it.each([["the same address within the hour", { last_hour: 1, told: 1 }], ["more than 20 strangers in a day", { told_all: 20 }]])("sends nothing for %s, and doesn't say so", async (_, state) => {
     Object.assign(world, state);
     expect(await sendCode("stranger@x.com")).toEqual({ ok: true });
     expect(world.mails).toHaveLength(0);
+    expect(world.inserted[0]![3]).toBe(false);
+  });
+  it("counts the emails sent to strangers, not their attempts", async () => {
+    world.last_hour = 3;
+    await sendCode("stranger@x.com");
+    expect(world.mails).toHaveLength(1);
+    expect(world.inserted[0]![3]).toBe(true);
   });
   it("still emails family when the stranger limit is used up", async () => {
-    Object.assign(world, { member: true, strangers: 500 });
+    Object.assign(world, { member: true, told_all: 500 });
     await sendCode("dad@test.dev");
     expect(world.mails[0]!.big).toMatch(/^\d{6}$/);
   });

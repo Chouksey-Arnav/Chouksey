@@ -56,17 +56,21 @@ export async function sendCode(email: string): Promise<CodeResult> {
   let tellStranger = false;
   const refused = await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${"code:" + email}))`;
-    const [n] = await tx<{ recent: number; last_hour: number; by_ip: number; strangers: number }[]>`select
+    // Strangers share one daily allowance, so they also share one lock.
+    if (!member) await tx`select pg_advisory_xact_lock(hashtext('strangers'))`;
+    const [n] = await tx<{ recent: number; last_hour: number; by_ip: number; told: number; told_all: number }[]>`select
       (select count(*)::int from login_codes where email = ${email} and created_at > now() - interval '40 seconds') as recent,
       (select count(*)::int from login_codes where email = ${email} and created_at > now() - interval '1 hour') as last_hour,
       (select count(*)::int from login_codes where ip = ${ip} and created_at > now() - interval '1 hour') as by_ip,
-      (select count(*)::int from login_codes where code_hash is null and created_at > now() - interval '1 day') as strangers`;
+      (select count(*)::int from login_codes where email = ${email} and told and created_at > now() - interval '1 hour') as told,
+      (select count(*)::int from login_codes where told and created_at > now() - interval '1 day') as told_all`;
     if (n!.recent) return "A code was just sent. Give it a minute, and check spam too.";
     if (n!.last_hour >= 6 || n!.by_ip >= 25) return "Too many codes asked for. Try again in an hour.";
     // Anyone can type anyone's address here, so these stay rare: one an hour per address, 20 a day in all.
-    tellStranger = !member && !n!.last_hour && n!.strangers < 20;
-    await tx`insert into login_codes (email, ip, code_hash, expires_at)
-      values (${email}, ${ip}, ${member ? hashCode(email, code) : null}, now() + ${`${CODE_MINUTES} minutes`}::interval)`;
+    // Only emails count, not attempts, or repeated attempts would use up the allowance.
+    tellStranger = !member && !n!.told && n!.told_all < 20;
+    await tx`insert into login_codes (email, ip, code_hash, told, expires_at)
+      values (${email}, ${ip}, ${member ? hashCode(email, code) : null}, ${tellStranger}, now() + ${`${CODE_MINUTES} minutes`}::interval)`;
     return null;
   });
   if (refused) return { ok: false, message: refused };
