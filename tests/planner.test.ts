@@ -45,7 +45,7 @@ describe("checking the AI's answer", () => {
     const named = (food: string, over = {}) => checkMeals(four({ dinner: { foods: [{ food, grams: 100 }, { food: "atta", grams: 80 }] } }), ctx(over));
     const r = named("palak");
     expect("value" in r && r.value.find((m) => m.slot === "dinner")!.foods.map((f) => f.food)).toContain("spinach");
-    for (const [food, avoid] of [["peanut_oil", ["peanut"]], ["chicken_masala", []], ["egg", []], ["unicorn", []]] as [string, string[]][]) expect(named(food, { avoid: new Set(avoid) })).toHaveProperty("problems");
+    for (const [food, avoid] of [["peanut_oil", ["peanut"]], ["chicken_masala", []], ["egg", []], ["pea nuts", ["peanut"]], ["unicorn", []]] as [string, string[]][]) expect(named(food, { avoid: new Set(avoid) })).toHaveProperty("problems");
   });
   it("catches meat, egg and allergens hidden in words", () => {
     expect(problems(four({ dinner: { title: "Chicken curry" } }))).toContain("isn't allowed"); expect(problems(four({ dinner: { extras: ["fish sauce"] } }))).toContain("meat or fish");
@@ -54,6 +54,13 @@ describe("checking the AI's answer", () => {
   it("catches silly portions and repeats", () => {
     expect(problems(four({ dinner: { foods: [{ food: "spinach", grams: 20 }] } }))).toContain("kcal"); expect(problems(four({ dinner: { foods: [{ food: "atta", grams: 500 }] } }))).toContain("kcal");
     expect(problems(four({ dinner: { title: "Dish lunch" } }))).toContain("already used"); expect(problems(four(), { usedTitles: ["dish dinner"] })).toContain("already used");
+  });
+  it("keeps the good meals and only asks again for the bad one", () => {
+    const kept = new Map();
+    const p = checkMeals(four({ snack: { title: "Egg toast" } }), ctx({ kept }));
+    expect("problems" in p && p.problems.filter((x) => x.startsWith("Missing"))).toEqual([`Missing snack on ${day}.`]); expect(kept.size).toBe(3);
+    expect(checkMeals({ meals: [meal("snack", "Dish lunch")] }, ctx({ kept }))).toHaveProperty("problems");
+    expect(checkMeals({ meals: [meal("snack", "Fruit bowl")] }, ctx({ kept }))).toHaveProperty("value.length", 4);
   });
   it("uses each request once and ignores made-up ones", () => {
     const r = checkMeals(four({ lunch: { request: "R1" }, dinner: { request: "R1" }, snack: { request: "R9" } }), ctx());

@@ -7,7 +7,9 @@ export type Schema = Record<string, unknown>;
 export type Image = { mime: string; base64: string };
 export type Check<T> = { value: T } | { problems: string[] };
 type Job<T> = {
-  task: string; system: string; prompt: string; schema: Schema; maxTokens: number;
+  task: string; system: string; schema: Schema; maxTokens: number;
+  /** A function is asked again for every try, so a job can shrink to what is still missing. */
+  prompt: string | (() => string);
   images?: Image[];
   /** Turns raw JSON into a trusted value, or explains what's wrong so the model can fix it. */
   check: (raw: unknown) => Check<T>;
@@ -76,8 +78,10 @@ async function gemini(job: Job<unknown>, prompt: string, model: string): Promise
     { timeout_ms: 60_000, retries: { strategy: "none" } },
   ).catch((e: unknown) => {
     const status = (e as { status?: unknown } | null)?.status;
+    const wait = status === 429 && /retry in (\d+)/i.exec(String((e as Error).message))?.[1];
+    if (wait) throw new Busy((e as Error).message, Number(wait)); // the per-minute limit
     if (typeof status === "number" && status >= 500) throw new Busy(e instanceof Error ? e.message : `Gemini ${status}`);
-    throw e; // includes 429: the free quota is used up, so waiting a few seconds won't help
+    throw e; // any other 429 means the free quota is used up, so waiting won't help
   });
   if (!result.output_text) throw new Error(`Gemini returned an empty answer (${result.status ?? "no status"})`);
   return result.output_text;
@@ -103,8 +107,8 @@ export async function runAi<T>(job: Job<T>): Promise<{ value: T; model: string }
   if (job.images?.length && !hasGemini) throw new FriendlyError("Photo reading isn't set up yet: the Gemini key is missing. You can still type the list.");
   if (!hasGroq && !hasGemini) throw new FriendlyError("The planner isn't set up yet: no Groq or Gemini key has been added.");
 
-  const route: { call: typeof groq; model: string; prompt: string; readyAt: number; wrong: number; busy: number; done: boolean }[] = [];
-  const add = (call: typeof groq, model: string) => route.push({ call, model, prompt: job.prompt, readyAt: 0, wrong: 0, busy: 0, done: false });
+  const route: { call: typeof groq; model: string; problems: string[]; readyAt: number; wrong: number; busy: number; done: boolean }[] = [];
+  const add = (call: typeof groq, model: string) => route.push({ call, model, problems: [], readyAt: 0, wrong: 0, busy: 0, done: false });
   if (hasGroq && !job.images?.length) add(groq, names.groq);
   if (hasGemini) for (const model of new Set(names.gemini)) add(gemini, model);
 
@@ -121,19 +125,20 @@ export async function runAi<T>(job: Job<T>): Promise<{ value: T; model: string }
       await new Promise((r) => setTimeout(r, at - Date.now()));
       continue;
     }
-    const started = Date.now();
+    const started = Date.now(), base = typeof job.prompt === "function" ? job.prompt() : job.prompt;
+    const prompt = next.problems.length ? `${base}\n\nYour previous answer broke these rules. Don't do it again:\n- ${next.problems.slice(0, 12).join("\n- ")}` : base;
     try {
-      const result = parse(job, await next.call(job, next.prompt, next.model));
+      const result = parse(job, await next.call(job, prompt, next.model));
       if ("value" in result) {
         await log(job.task, next.model, true, "", started);
         return { value: result.value, model: next.model };
       }
       await log(job.task, next.model, false, result.problems.join(" "), started);
-      if (++next.wrong >= 2) next.done = true;
-      next.prompt = `${job.prompt}\n\nYour previous answer broke these rules. Fix them all:\n- ${result.problems.slice(0, 12).join("\n- ")}`;
+      if (++next.wrong >= 3) next.done = true;
+      next.problems = result.problems;
     } catch (e) {
       await log(job.task, next.model, false, e instanceof Error ? e.message : String(e), started);
-      const wait = e instanceof Busy ? e.wait ?? 4 * 2 ** next.busy : Infinity;
+      const wait = e instanceof Busy ? e.wait ?? 6 * 2 ** next.busy : Infinity;
       if (wait > 60 || ++next.busy > 4) next.done = true;
       else next.readyAt = Date.now() + wait * 1000 + 300;
     }

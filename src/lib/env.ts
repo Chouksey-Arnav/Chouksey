@@ -17,7 +17,8 @@ export function env(name: (typeof REQUIRED)[number] | (typeof AI)[number]): stri
 
 export const models = () => ({
   groq: read("GROQ_MODEL") ?? "openai/gpt-oss-120b",
-  gemini: [read("GEMINI_MODEL") ?? "gemini-4-hydrogen", read("GEMINI_BACKUP_MODEL") ?? "gemini-3.8-flash"],
+  // Tried in order. All have a free tier, each with its own small limit, and are often busy.
+  gemini: [read("GEMINI_MODEL") ?? "gemini-4-hydrogen", ...(read("GEMINI_BACKUP_MODEL") ?? "gemini-3.8-flash,gemini-3.6-flash,gemini-helium").split(",").map((m) => m.trim()).filter(Boolean)],
 });
 
 export function appUrl(): string {
