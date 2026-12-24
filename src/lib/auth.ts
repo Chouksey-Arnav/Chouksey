@@ -18,12 +18,24 @@ export const isEmail = (s: string) => /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$
 const hashCode = (email: string, code: string) => createHmac("sha256", env("AUTH_SECRET")).update(`${email}:${code}`).digest("hex");
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
-/** The very first cook comes from COOK_EMAIL. After that, only people the cook adds can sign in. */
+/** COOK_EMAIL holds the cook's address, optionally followed by the rest of the family's, separated by commas. */
+export const listedEmails = () => [...new Set(env("COOK_EMAIL").split(/[\s,;]+/).map(normalEmail).filter(isEmail))];
+
+/**
+ * People listed in COOK_EMAIL join the first time any of them asks for a code; the cook can add others in the app.
+ * Vercel only knows their address, so they are marked "needs_details" and no meals are planned until the cook
+ * has filled in ages and allergies.
+ */
 async function findMember(email: string) {
   const sql = db();
-  if (email === normalEmail(env("COOK_EMAIL"))) {
-    await sql`insert into members (name, email, role, age, sex) select 'Mom', ${email}, 'cook', 40, 'female'
+  const [cook, ...others] = listedEmails();
+  if (cook && (email === cook || others.includes(email))) {
+    await sql`insert into members (name, email, role, age, sex, needs_details) select 'Mom', ${cook}, 'cook', 40, 'female', true
       where not exists (select 1 from members where role = 'cook') on conflict (email) do nothing`;
+    for (const other of others) {
+      const name = other.split("@")[0]!.slice(0, 40);
+      await sql`insert into members (name, email, role, age, needs_details) values (${name}, ${other}, 'adult', 30, true) on conflict (email) do nothing`;
+    }
   }
   const [m] = await sql<{ id: string }[]>`select id from members where email = ${email}`;
   return m;

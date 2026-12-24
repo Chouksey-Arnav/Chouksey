@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const world = vi.hoisted(() => ({
   member: false, recent: 0, last_hour: 0, by_ip: 0, strangers: 0,
   codeRow: undefined as { id: string; code_hash: string | null } | undefined,
-  inserted: [] as unknown[][], mails: [] as { to: string; subject: string; big?: string; lines: string[] }[], cookies: [] as unknown[][],
+  inserted: [] as unknown[][], mails: [] as { to: string; subject: string; big?: string; lines: string[] }[], cookies: [] as unknown[][], joined: [] as unknown[][],
 }));
 vi.mock("@/lib/db", () => {
   const sql: any = (parts: TemplateStringsArray, ...values: unknown[]) => {
     const q = parts.join("?");
     if (q.includes("select id from members where email")) return Promise.resolve(world.member ? [{ id: "m1" }] : []);
+    if (q.includes("insert into members")) world.joined.push(values);
     if (q.includes("as recent")) return Promise.resolve([world]);
     if (q.includes("insert into login_codes")) world.inserted.push(values);
     if (q.includes("set attempts = attempts + 1")) return Promise.resolve(world.codeRow ? [world.codeRow] : []);
@@ -25,11 +26,11 @@ vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"
 vi.mock("next/server", () => ({ after: (fn: () => unknown) => fn() }));
 vi.mock("@/lib/mail", () => { const send = async (m: any) => { world.mails.push(m); return true; }; return { sendMail: send, trySend: send }; });
 
-import { checkCode, sendCode } from "@/lib/auth";
+import { checkCode, listedEmails, sendCode } from "@/lib/auth";
 
 beforeEach(() => {
   vi.stubEnv("AUTH_SECRET", "test"); vi.stubEnv("COOK_EMAIL", "cook@test.dev");
-  Object.assign(world, { member: false, recent: 0, last_hour: 0, by_ip: 0, strangers: 0, codeRow: undefined, inserted: [], mails: [], cookies: [] });
+  Object.assign(world, { member: false, recent: 0, last_hour: 0, by_ip: 0, strangers: 0, codeRow: undefined, inserted: [], mails: [], cookies: [], joined: [] });
 });
 
 describe("asking for a sign-in code", () => {
@@ -65,6 +66,21 @@ describe("asking for a sign-in code", () => {
   it.each(["a@x.com,b@x.com", "a@x.com\nBcc: b@x.com", "<a@x.com>", "nope"])("refuses %j as an address", async (email) => {
     expect(await sendCode(email)).toMatchObject({ ok: false });
     expect(world.mails).toHaveLength(0);
+  });
+});
+
+describe("the family list in COOK_EMAIL", () => {
+  it("reads one address, or several in any tidy or untidy form", () => {
+    expect(listedEmails()).toEqual(["cook@test.dev"]);
+    vi.stubEnv("COOK_EMAIL", " Cook@test.dev, dad@test.dev;kid@test.dev\n dad@test.dev, oops ");
+    expect(listedEmails()).toEqual(["cook@test.dev", "dad@test.dev", "kid@test.dev"]);
+  });
+  it("adds everyone when any of them asks, with details still to fill in, and never for a stranger", async () => {
+    vi.stubEnv("COOK_EMAIL", "cook@test.dev,dad@test.dev");
+    await sendCode("stranger@x.com");
+    expect(world.joined).toEqual([]);
+    await sendCode("dad@test.dev");
+    expect(world.joined).toEqual([["cook@test.dev"], ["dad", "dad@test.dev"]]);
   });
 });
 

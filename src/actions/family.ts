@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { isEmail, normalEmail, requireMember } from "@/lib/auth";
+import { isEmail, listedEmails, normalEmail, requireMember } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ALLERGENS } from "@/lib/foods";
 import { trySend } from "@/lib/mail";
@@ -20,6 +20,10 @@ const person = z.object({
   dislikes: z.string().trim().max(300),
 });
 
+/** Everyone after the cook in COOK_EMAIL joins again by asking for a code, so removing them here alone wouldn't last. */
+const listedInVercel = (email: string | null) => !!email && listedEmails().slice(1).includes(email);
+const inVercel = (email: string) => `${email} is also listed in COOK_EMAIL in Vercel. Take it out there and redeploy first.`;
+
 export async function savePerson(_: Result, form: FormData): Promise<Result> {
   const me = await requireMember("cook"), id = form.get("id");
   const parsed = person.safeParse({ ...Object.fromEntries(["name", "email", "role", "age", "sex", "diet", "dislikes"].map((k) => [k, form.get(k) ?? ""])), allergies: form.getAll("allergies") });
@@ -32,7 +36,8 @@ export async function savePerson(_: Result, form: FormData): Promise<Result> {
       if (!isId(id)) { await tx`insert into members ${tx(p)}`; return null; }
       const [before] = await tx<{ email: string | null }[]>`select email from members where id = ${id}`;
       if (!before) return "That person is no longer in the list.";
-      await tx`update members set ${tx(p)} where id = ${id}`;
+      if (before.email !== p.email && listedInVercel(before.email)) return inVercel(before.email!);
+      await tx`update members set ${tx({ ...p, needs_details: false })} where id = ${id}`;
       const [c] = await tx<{ n: number }[]>`select count(*)::int n from members where role = 'cook' and email is not null`;
       if (!c!.n) throw new LastCook();
       if (before.email !== p.email) await tx`delete from sessions where member_id = ${id}`; // a changed address must sign in again
@@ -58,6 +63,8 @@ export async function removePerson(_: Result, form: FormData): Promise<Result> {
   const me = await requireMember("cook"), id = form.get("id");
   if (!isId(id)) return { ok: false, message: "That person is no longer in the list." };
   if (id === me.id) return { ok: false, message: "You can't remove yourself. Ask another cook to do it." };
+  const [person] = await db()<{ email: string | null }[]>`select email from members where id = ${id}`;
+  if (person && listedInVercel(person.email)) return { ok: false, message: inVercel(person.email!) };
   await db()`delete from members where id = ${id}`;
   revalidatePath("/", "layout");
   return { ok: true, message: "" };
